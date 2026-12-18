@@ -139,7 +139,7 @@ def callback():
         create_notification(
             notification_type="spotify_auth",
             title="Spotify authentication successful",
-            message="You can now generate playlists from your Last.fm statistics",
+            message="You can now generate playlists from your listening history",
             severity="info",
         )
 

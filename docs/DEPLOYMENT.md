@@ -6,7 +6,7 @@
 |------------|------|------|---------|--------|
 | Development | `/home/roju/lastfm-dev` | N/A | AI workspace | `ai/development` |
 | Staging | `/home/roju/lastfm-staging` | 8002 | Testing environment | Follows `main` |
-| Production | `/home/roju/New-Last.FM-Project` | 8001 | Live site | `main` |
+| Production | `/home/roju/MyScrobbles` | 8001 | Live site | `main` |
 
 ## Deployment Workflow
 
@@ -109,7 +109,7 @@ cat ~/.ssh/github_actions
 
 **Actions:**
 1. Connects to server via SSH
-2. Changes to `/home/roju/New-Last.FM-Project`
+2. Changes to `/home/roju/MyScrobbles`
 3. Pulls latest from `main`
 4. Backs up database
 5. Updates dependencies
@@ -145,7 +145,7 @@ gh run list --workflow=deploy.yml
 ssh roju@your-server
 
 # Change to production directory
-cd /home/roju/New-Last.FM-Project
+cd /home/roju/MyScrobbles
 
 # Pull latest changes
 git pull origin main
@@ -266,7 +266,7 @@ sudo systemctl restart lastfm-staging
 ### Production Rollback
 
 ```bash
-cd /home/roju/New-Last.FM-Project
+cd /home/roju/MyScrobbles
 
 # Option 1: Revert to specific commit
 git reset --hard <commit-hash>

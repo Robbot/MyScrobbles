@@ -260,7 +260,7 @@ def cmd_list(args):
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        description="Spotify Playlist Generator - Create playlists based on Last.fm statistics",
+        description="Spotify Playlist Generator - Create playlists based on listening history",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 

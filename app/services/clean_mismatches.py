@@ -11,7 +11,7 @@ import sys
 from collections import defaultdict
 
 # Database path
-DB_PATH = '/home/roju/New-Last.FM-Project/files/lastfmstats.sqlite'
+DB_PATH = '/home/roju/MyScrobbles/files/lastfmstats.sqlite'
 
 # Common suffix patterns that cause mismatches (for normalization)
 SUFFIX_PATTERNS = [

@@ -11,7 +11,7 @@ import sys
 import unicodedata
 from difflib import SequenceMatcher
 
-DB_PATH = '/home/roju/New-Last.FM-Project/files/lastfmstats.sqlite'
+DB_PATH = '/home/roju/MyScrobbles/files/lastfmstats.sqlite'
 
 
 def normalize_for_matching(name):

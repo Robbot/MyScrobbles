@@ -5,7 +5,8 @@
 # EnvironmentFile= from lastfm-web.service.
 set -euo pipefail
 
-readonly APP_ROOT="/home/roju/New-Last.FM-Project"
+APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+readonly APP_ROOT
 readonly ENV_FILE="/etc/lastfm/lastfm.env"
 
 if [[ ! -r "$ENV_FILE" ]]; then

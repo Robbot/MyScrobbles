@@ -11,7 +11,7 @@ The goal is to make Multi-Scrobbler the primary source of Spotify and Plex liste
 | Component | Location and role |
 | --- | --- |
 | Docker VM | Multi-Scrobbler stores plays in `~/multi-scrobbler/config/ms.db`. The remote `ms_preview.py` exporter still needs review. |
-| Lab VM | Run the Flask project commands from `~/New-Last.FM-Project`. |
+| Lab VM | Run the Flask project commands from `~/MyScrobbles`. |
 | Export | `/tmp/ms_export.jsonl` contains the 96-record sample used in this trial. |
 | Production | `files/lastfmstats.sqlite` is the read-only reference for staging and trials. |
 | Staging | `files/ms_stage.sqlite` stores each UID, payload, classification and matching history rows. |

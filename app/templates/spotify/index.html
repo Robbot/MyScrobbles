@@ -15,7 +15,7 @@
 {% if not authenticated %}
 <div class="alert alert-info">
     <h5><i class="bi bi-info-circle"></i> Connect Your Spotify Account</h5>
-    <p class="mb-0">To generate playlists based on your Last.fm statistics, you need to authenticate with Spotify first.</p>
+    <p class="mb-0">To generate playlists based on your listening history, you need to authenticate with Spotify first.</p>
     <a href="{{ url_for('spotify.auth') }}" class="btn btn-success mt-2">Connect Now</a>
 </div>
 {% else %}

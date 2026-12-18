@@ -143,7 +143,7 @@ def analyze_database(db_path):
     return album_mismatches, track_mismatches
 
 def main():
-    db_path = '/home/roju/New-Last.FM-Project/files/lastfmstats.sqlite'
+    db_path = '/home/roju/MyScrobbles/files/lastfmstats.sqlite'
 
     print("Analyzing database for mismatches...")
     album_mismatches, track_mismatches = analyze_database(db_path)

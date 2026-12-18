@@ -1,4 +1,4 @@
-# Last.FM Statistics Project
+# MyScrobbles
 
 A Flask-based web application for enhanced Last.fm scrobble statistics. Sync your listening history from Last.fm into a local SQLite database and explore detailed views for artists, albums, tracks, and scrobbles with pagination, statistics, and unique features like track gap analysis.
 
@@ -35,8 +35,8 @@ The application is running at: https://scrobble.rojek.ie
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
-   cd New-Last.FM-Project
+   git clone <repository-url> MyScrobbles
+   cd MyScrobbles
    ```
 
 2. **Create virtual environment**
@@ -110,7 +110,7 @@ python -m app.services.backfill_album_years
 ## Project Structure
 
 ```
-New-Last.FM-Project/
+MyScrobbles/
 ├── app/
 │   ├── __init__.py           # Flask app factory
 │   ├── db/                    # Database query modules

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class PlaylistGenerator:
-    """Generate Spotify playlists based on Last.fm statistics."""
+    """Generate Spotify playlists based on listening history."""
 
     def __init__(self, api_client: Optional[SpotifyAPI] = None, matcher: Optional[SpotifyTrackMatcher] = None):
         """
