@@ -839,3 +839,22 @@ def admin_notifications_count():
     return jsonify({
         "count": count
     })
+
+
+@admin_bp.get("/admin/multi-scrobbler")
+@require_localhost
+def multi_scrobbler():
+    from pathlib import Path
+    from .multi_scrobbler import report, timer_state
+
+    path = Path(current_app.config["DATABASE_PATH"]).with_name("ms_stage.sqlite")
+    source = request.args.get("source", "")
+    status = request.args.get("status", "")
+    page = max(1, request.args.get("page", 1, type=int))
+    try:
+        data = report(path, source, status, page)
+    except (sqlite3.Error, ValueError, KeyError, TypeError):
+        logger.warning("Multi-Scrobbler stage unavailable", exc_info=True)
+        data = None
+    return render_template("admin/multi_scrobbler.html", data=data, source=source,
+                           status=status, timer=timer_state(), unread_count=get_unread_count())

@@ -55,6 +55,10 @@
                 <a class="nav-link {% if request.endpoint == 'admin.admin_health' %}active{% endif %}"
                    href="{{ url_for('admin.admin_health') }}">Health</a>
             </li>
+            <li class="nav-item">
+                <a class="nav-link {% if request.endpoint == 'admin.multi_scrobbler' %}active{% endif %}"
+                   href="{{ url_for('admin.multi_scrobbler') }}">Multi-Scrobbler</a>
+            </li>
         </ul>
 
         {% block content %}{% endblock %}

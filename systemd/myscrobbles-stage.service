@@ -1,0 +1,10 @@
+[Unit]
+Description=Stage Multi-Scrobbler plays for MyScrobbles
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/MyScrobbles
+ExecStart=%h/MyScrobbles/.venv/bin/python ms_stage_pull.py
+UMask=0077
+TimeoutStartSec=120
+NoNewPrivileges=yes

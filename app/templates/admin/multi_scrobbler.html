@@ -1,0 +1,125 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Multi-Scrobbler{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="h3 mb-1">Multi-Scrobbler</h1>
+    <div class="text-secondary">Read-only comparison with Last.fm · All times UTC</div>
+  </div>
+  <div>
+    <span class="badge text-bg-{{ 'success' if timer == 'active' else 'warning' }}">Timer {{ timer }}</span>
+    <a class="btn btn-sm btn-outline-primary ms-2" href="{{ request.full_path }}">Refresh</a>
+  </div>
+</div>
+{% if not data %}
+<div class="alert alert-warning">Staging data is unavailable. Check the staging service and database.</div>
+{% else %}
+{% if data.age is none %}
+<div class="alert alert-secondary">Waiting for the first successful pull since monitoring began.</div>
+{% else %}
+<div class="alert alert-{{ 'warning' if data.age > 900 else 'light border' }}">
+  {% if data.age > 900 %}<strong>Staging is overdue.</strong> {% endif %}
+  Last successful pull <strong>{{ data.daily[0].stamp|datetime_format }}</strong>
+  · {{ data.age // 60 }} min ago · Expected every 5 minutes
+</div>
+{% endif %}
+<div class="row g-3 mb-3">
+{% for name, card in data.cards.items() %}
+  <div class="col-md-4">
+    <div class="card card-body h-100">
+      <div class="d-flex justify-content-between">
+        <h2 class="h5">{{ name }}</h2><span class="text-secondary">{{ card.total }} staged</span>
+      </div>
+      <div><strong class="fs-3">{{ card.rate }}</strong> · {{ card.matched }} of {{ card.compared }} likely matches</div>
+      <div class="progress my-2" style="height:6px" aria-hidden="true">
+        <div class="progress-bar bg-success" style="width:{{ card.rate if card.compared else '0%' }}"></div>
+      </div>
+      <div class="small">{{ card.missing }} unmatched · {{ card.review }} for review · {{ card.pending }} pending · {{ card.backlog }} backlog</div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+<p class="small text-muted">Rates include likely matches, unmatched plays and records under review. Pending, held, invalid, imported and below-threshold plays are excluded.</p>
+
+<div class="card card-body mb-4" id="plays">
+  <h2 class="h5">Staged recordings <span class="text-secondary">({{ data.total }})</span></h2>
+  <form class="row g-2 mb-3" method="get" action="#plays">
+    <div class="col-sm-3">
+      <select class="form-select" name="source" aria-label="Source">
+        <option value="">All sources</option>
+        {% for s in ['spotify','plex'] %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-sm-4">
+      <select class="form-select" name="status" aria-label="Classification">
+        <option value="">All classifications</option>
+        {% for s,n in data.statuses %}<option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s }} ({{ n }} overall)</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-auto"><button class="btn btn-primary">Filter</button>
+      <a class="btn btn-link" href="{{ url_for('admin.multi_scrobbler', _anchor='plays') }}">Reset</a>
+    </div>
+  </form>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead><tr><th>Playback start</th><th>Source</th><th>Recording · expand for details</th><th>Classification</th><th>Offset</th></tr></thead>
+      <tbody>
+      {% for row in data.rows %}
+        {% set p = row.play %}
+        <tr>
+          <td class="text-nowrap">{{ p.uts|datetime_format }}{% if p.uts %}:{{ '%02d'|format(p.uts % 60) }}{% endif %}</td>
+          <td>{{ p.source|capitalize }}</td>
+          <td>
+            <details>
+              <summary><strong>{{ p.artist }}</strong> — {{ p.track }}</summary>
+              <div class="small mt-2 text-break">
+                <div>{{ p.album or 'Album unknown' }} · {{ p.method }}</div>
+                <div>Listened {{ p.listened|round(1) if p.listened is number else '—' }} s of {{ p.duration|round(1) if p.duration is number else '—' }} s</div>
+                <div>UID <code>{{ row.uid }}</code> · Raw timestamp {{ p.played_ms }} ms</div>
+                {% if row.expected is not none %}
+                <div>Expected offset {{ row.expected|round(1) }} s ± {{ 10 if p.source == 'plex' else 5 }} s</div>
+                {% endif %}
+                {% for id,delta,title,origin in row.hits %}
+                <div>{{ origin }} #{{ id }} · {{ title }} · {{ '%+d'|format(delta) }} s
+                  {% if row.expected is not none %}({{ '%+.1f'|format(delta-row.expected) }} s from expected){% endif %}
+                </div>
+                {% endfor %}
+                {% if row.state == 'hold-backlog' %}Playback time has not been validated.{% endif %}
+                {% if row.state == 'review-nearby' %}A nearby play may be a duplicate. Check the title and time.{% endif %}
+              </div>
+            </details>
+          </td>
+          <td><span class="badge text-bg-{{ 'success' if row.state == 'likely-match' else 'danger' if row.state == 'unmatched' else 'warning' if row.state.startswith('review') or row.state == 'ambiguous' else 'secondary' }}">{{ row.state }}</span></td>
+          <td class="text-nowrap">{{ '%+d s'|format(row.hits[0][1]) if row.hits|length == 1 else '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5">No recordings match these filters.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="d-flex align-items-center gap-3">
+    {% for label, number in [('Previous', data.page-1), ('Next', data.page+1)] %}
+      {% if 1 <= number <= data.pages %}
+        <a href="{{ url_for('admin.multi_scrobbler', source=source, status=status, page=number, _anchor='plays') }}">{{ label }}</a>
+      {% endif %}
+    {% endfor %}
+    <span>Page {{ data.page }} of {{ data.pages }}</span>
+  </div>
+</div>
+<div class="card card-body mb-4">
+  <h2 class="h5">Daily comparisons</h2>
+  <p class="small text-muted">Last successful export on each of the latest 30 observation days. Each export includes earlier plays. Counts are cumulative across playback dates.</p>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Last pull</th><th>Pulls</th><th>Exported</th><th>Likely matches</th><th>Rate</th><th>Review</th><th>Unmatched</th><th>Pending</th><th>Backlog</th></tr></thead>
+      <tbody>
+        {% for d in data.daily %}
+        <tr><td>{{ d.stamp|datetime_format }}</td><td>{{ d.runs }}</td><td>{{ d.total }}</td><td>{{ d.matched }}/{{ d.compared }}</td><td>{{ d.rate }}</td><td>{{ d.review }}</td><td>{{ d.missing }}</td><td>{{ d.pending }}</td><td>{{ d.backlog }}</td></tr>
+        {% else %}<tr><td colspan="9">No successful pulls recorded yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

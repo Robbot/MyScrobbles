@@ -1,22 +1,22 @@
 # Multi-Scrobbler integration plan
 
-**18 December 2026 · Isolated trial passed · Next milestone: automated staging**
+**18 December 2026 · Automated staging active · Parallel observation underway**
 
 The goal is to make Multi-Scrobbler the primary source of Spotify and Plex listening history while preserving historical scrobbles, canonical entities, aliases and metadata corrections. Last.fm can eventually become an optional destination and metadata provider.
 
-**Production remains unchanged.** The trial used a disposable SQLite copy. Last.fm synchronisation is still enabled. No timer has been installed and neither missing play has been imported into production.
+**Production remains unchanged.** The trial used a disposable SQLite copy. Last.fm synchronisation is still enabled. The five-minute timer writes only to staging and the private export directory. Neither missing play has been imported into production.
 
 ## Current architecture
 
 | Component | Location and role |
 | --- | --- |
-| Docker VM | Multi-Scrobbler stores plays in `~/multi-scrobbler/config/ms.db`. The remote `ms_preview.py` exporter still needs review. |
+| Docker VM | Multi-Scrobbler stores plays in `~/multi-scrobbler/config/ms.db`. The remote `ms_preview.py` exports all discovered Spotify and Plex source plays, including backlog records. |
 | Lab VM | Run the Flask project commands from `~/MyScrobbles`. |
 | Export | `/tmp/ms_export.jsonl` contains the 96-record sample used in this trial. |
 | Production | `files/lastfmstats.sqlite` is the read-only reference for staging and trials. |
 | Staging | `files/ms_stage.sqlite` stores each UID, payload, classification and matching history rows. |
 
-The initial comparison scripts, `ms_compare.py` and `ms_audit.py`, predate the current Plex rules. Use `ms_sync.py` for current classifications and `ms_trial.py` for isolated ingestion.
+Use `ms_sync.py` for current classifications and `ms_trial.py` for isolated ingestion.
 
 ## Matching and eligibility
 
@@ -26,7 +26,7 @@ The initial comparison scripts, `ms_compare.py` and `ms_audit.py`, predate the c
 - Normalise Unicode apostrophes, whitespace and case. Recognise equivalent version punctuation. Flag remaster differences for separate review.
 - Search history within 300 seconds of playback start. Treat multiple hits or competing claims on one historical play as ambiguous. Flag hits from other sources separately.
 - For Spotify, allow a Last.fm timestamp within 5 seconds of playback start. For Plex, allow 10 seconds either side of playback start plus `min(duration / 2, 240)` seconds. These offsets apply only to matching.
-- With no hit, keep the record pending until the latest Last.fm timestamp reaches at least 300 seconds beyond playback start. This temporary dependency must be removed before cutover.
+- If no title matches, flag any play within five seconds or the same artist within ten minutes as `review-nearby`. Otherwise keep the record pending until the latest Last.fm timestamp reaches at least 300 seconds beyond playback start. This temporary dependency must be removed before cutover.
 
 ## Trial evidence
 
@@ -81,16 +81,34 @@ Two optional features are disabled for Multi-Scrobbler ingestion only.
 
 ## Rollout plan
 
-### 1. Automate staging only
+### 1. Automated staging
 
-- [ ] Review the remote exporter’s UID stability, timestamp semantics, export window and backlog handling. Confirm an overlap window covers interrupted runs.
-- [ ] Fetch JSONL over restricted SSH into a private temporary file. Verify successful transfer and validate the complete export before atomically replacing the last good file.
-- [ ] Add a systemd oneshot service and a five-minute timer. Prevent overlapping runs, set a timeout and log counts, failures and the last successful export time to the journal.
-- [ ] Run `ms_sync.py` with `--stage` only. Keep production read-only and exclude `--commit` from the service.
-- [ ] Test failed SSH transfers, truncated exports, duplicate UIDs, restarts and replay. Verify the last good export survives failures and production remains unchanged.
+- [x] Fetch JSONL over noninteractive SSH with strict host key checking. Check the per-source summary, reject skipped rows and duplicate UIDs, and atomically replace the last successful export.
+- [x] Enable the five-minute user timer with lingering, an exclusive lock and a two-minute service timeout. The job opens listening history read-only and has no approval step.
+- [x] Test failed transfers, truncated exports, repeated pulls and a scheduled run.
+- [ ] Verify UID stability and export retention across a Docker restart or extended outage.
+
+The Lab VM requires the SSH host alias `docker`, a trusted host key and unattended access to the existing remote command `cd ~/multi-scrobbler && python3 ms_preview.py --jsonl`. The exporter is managed separately on the Docker VM. Its JSONL output goes to stdout and its source, status and count summaries go to stderr.
+
+To install on the Lab VM from `~/MyScrobbles` as the service user, run
+
+```bash
+install -d ~/.config/systemd/user
+install -m 644 systemd/myscrobbles-stage.{service,timer} ~/.config/systemd/user/
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now myscrobbles-stage.timer
+systemctl --user start myscrobbles-stage.service
+systemctl --user list-timers myscrobbles-stage.timer
+journalctl --user -u myscrobbles-stage.service -n 20
+```
+
+To pause future pulls, run `systemctl --user disable --now myscrobbles-stage.timer`. The last validated export remains in `files/ms_exports/latest.jsonl`.
 
 ### 2. Observe both sources in parallel
 
+- [x] Open **Admin → Multi-Scrobbler** at `/admin/multi-scrobbler` to check timer state, filter staged plays and inspect offsets. A warning appears after 15 minutes without a successful pull.
+- [x] Store the last complete export summary per UTC day and the number of successful pulls in `ms_daily`. The dashboard shows up to 30 observation days. These snapshots overlap and must not be summed. The live cards count all retained staging UIDs, including older records absent from a later export.
 - [ ] Keep Last.fm synchronisation active for a recommended minimum of seven days.
 - [ ] Track match rates by source, Plex offset errors, late Last.fm arrivals, missing plays, review counts and oldest pending record.
 - [ ] Inspect repeated tracks, consecutive same-artist plays, short tracks, skips and overlapping exports. Trial an eligible unmatched Plex play on a copy.
@@ -113,4 +131,4 @@ Two optional features are disabled for Multi-Scrobbler ingestion only.
 
 ## Repository handoff
 
-The integration scripts and tests were untracked at trial time. Include the relevant source files and tests when publishing the implementation. Keep database files, listening-history exports, backups, credentials and SSH keys out of Git.
+Keep database files, listening-history exports, backups, credentials and SSH keys out of Git.
