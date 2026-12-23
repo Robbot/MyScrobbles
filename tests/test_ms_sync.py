@@ -151,3 +151,54 @@ def test_failed_pull_preserves_last_export(tmp_path, monkeypatch, failure):
         pull(tmp_path / "history.sqlite", tmp_path)
     assert latest.read_text() == "previous"
     assert not (tmp_path / "ms_stage.sqlite").exists()
+
+
+def test_missing_plex_play_preserves_start_and_replays_once(db):
+    records = {"a": play(source="plex", duration=600, listened=240)}
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        ident = approve(db, records, "a")
+    row = db.execute("SELECT source,uts FROM scrobble WHERE id=?", (ident,)).fetchone()
+    assert tuple(row) == ("plex", records["a"]["played_ms"] // 1000)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        assert approve(db, records, "a") is None
+    assert db.execute("SELECT count(*) FROM scrobble WHERE source='plex'").fetchone()[0] == 1
+
+
+def test_independent_batch(db):
+    from ms_batch import import_batch
+    t = play()["uts"]
+    def shifted(uid, offset, **kwargs):
+        return play(uid=uid, uts=t+offset, played_ms=(t+offset)*1000, **kwargs)
+    records = {r["uid"]: r for r in [
+        shifted("old", -1), play(), shifted("alias", 20, track="Ticket to Ride"),
+        shifted("next", 100, track="Help!"), shifted("repeat", 250),
+        shifted("later", 450), shifted("back", 50, method="backlog")]}
+    def run(limit=50):
+        return import_batch(db, records, since=t, observed=t+800, limit=limit)
+    assert run(1)["inserted"] == 1
+    assert run() == {"historical": 1, "replayed": 1, "review-repeat": 1,
+                     "inserted": 2, "pending": 1, "hold-backlog": 1}
+    assert run()["replayed"] == 3
+    assert db.execute("SELECT count(*) FROM ms_receipt").fetchone()[0] == 3
+
+
+def test_interrupted_batch(db, monkeypatch):
+    import ms_batch
+    t = play()["uts"]
+    records = {"a": play(), "b": play(uid="b", uts=t+200, played_ms=(t+200)*1000)}
+    original = ms_batch.insert_play
+
+    def interrupt(conn, record):
+        ident = original(conn, record)
+        if record["uid"] == "b":
+            raise RuntimeError("interrupted")
+        return ident
+
+    monkeypatch.setattr(ms_batch, "insert_play", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        ms_batch.import_batch(db, records, since=t, observed=t+900)
+    assert db.execute("SELECT count(*) FROM scrobble").fetchone()[0] == 1
+    monkeypatch.setattr(ms_batch, "insert_play", original)
+    assert ms_batch.import_batch(db, records, since=t, observed=t+900)["inserted"] == 2

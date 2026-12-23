@@ -27,9 +27,36 @@ def summary(counts):
     compared = sum(counts[s] for s in COMPARED)
     matched = counts["likely-match"]
     return dict(total=sum(counts.values()), compared=compared, matched=matched,
+                held=counts["hold-pano"], retries=counts["pano-retry"], invalid=counts["invalid"],
                 rate=f"{matched / compared:.1%}" if compared else "—",
                 review=sum(counts[s] for s in REVIEW), missing=counts["unmatched"],
                 pending=counts["pending"], backlog=counts["hold-backlog"])
+
+
+def observation_report(db):
+    """Report each UID once, even if a match disappears and returns."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='ms_observation'").fetchone():
+        return None
+    started, oldest = db.execute("""
+        SELECT (SELECT min(observed) FROM ms_observation),
+               (SELECT min(json_extract(payload,'$.uts')) FROM ms_stage
+                WHERE status='pending')""").fetchone()
+    later = db.execute("""
+        WITH first_match AS (
+            SELECT uid, min(id) AS match_id FROM ms_observation
+            WHERE status='likely-match' GROUP BY uid
+        ), waiting AS (
+            SELECT o.uid, min(o.observed) AS since,
+                   max(o.status='unmatched') AS was_missing
+            FROM ms_observation o JOIN first_match f ON f.uid=o.uid
+            WHERE o.id < f.match_id AND o.status IN ('pending','unmatched')
+            GROUP BY o.uid
+        )
+        SELECT count(*), coalesce(sum(w.was_missing),0), max(m.observed-w.since)
+        FROM waiting w JOIN first_match f ON f.uid=w.uid
+        JOIN ms_observation m ON m.id=f.match_id""").fetchone()
+    return dict(started=started, oldest=oldest, later=later[0], missing=later[1],
+                longest=later[2])
 
 
 def report(path, source, status, page):
@@ -37,11 +64,12 @@ def report(path, source, status, page):
         db.execute("BEGIN")
         groups = db.execute("""SELECT json_extract(payload,'$.source'), status, count(*)
                                FROM ms_stage GROUP BY 1,2""").fetchall()
-        counts = {name: Counter() for name in ("Spotify", "Plex", "All")}
+        counts = {name: Counter() for name in ("Spotify", "Plex", "Pano", "All")}
         for name, state, n in groups:
             counts[name.capitalize()][state] += n
             counts["All"][state] += n
 
+        observations = observation_report(db)
         daily = []
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='ms_daily'").fetchone():
             for day, stamp, runs, raw in db.execute(
@@ -70,10 +98,13 @@ def report(path, source, status, page):
                 [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE]):
             play = json.loads(payload)
             expected = None
-            if play.get("uts") and play.get("duration"):
+            if play["source"] != "pano" and play.get("uts") and play.get("duration"):
                 expected = min(play["duration"] / 2, 240) if play["source"] == "plex" else 0
-            rows.append(dict(uid=uid, play=play, state=state, hits=json.loads(hits),
+            history = db.execute(
+                "SELECT observed,status FROM ms_observation WHERE uid=? ORDER BY id",
+                (uid,)).fetchall() if observations else []
+            rows.append(dict(uid=uid, play=play, state=state, hits=json.loads(hits), history=history,
                              expected=expected))
-    return dict(cards={name: summary(c) for name, c in counts.items()},
+    return dict(observations=observations, cards={name: summary(c) for name, c in counts.items()},
                 statuses=sorted(counts["All"].items()), daily=daily, age=age,
                 rows=rows, total=total, page=page, pages=pages)

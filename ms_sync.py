@@ -34,6 +34,13 @@ def read_export(path):
 
 
 def eligibility(r):
+    if r["source"] == "pano":
+        if (r.get("method") == "ingress" and r.get("status") == "hold-pano"
+                and type(r.get("played_ms")) is int and type(r.get("uts")) is int
+                and 0 < r["uts"] == r["played_ms"] // 1000
+                and all(isinstance(r.get(k), str) and r[k].strip() for k in ("artist", "track"))):
+            return "hold-pano"
+        return "invalid"
     if r["method"] == "backlog":
         return "hold-backlog"
     if r["status"] != "candidate":
@@ -68,6 +75,15 @@ def classify(db, records):
         for uid in records:
             if db.execute("SELECT 1 FROM ms_receipt WHERE uid=?", (uid,)).fetchone():
                 statuses[uid] = "imported"
+    # Pano can resend the same play under different UIDs. Keep both for
+    # inspection without changing claims for Spotify and Plex.
+    pano_seen = set()
+    for uid, r in records.items():
+        if statuses[uid] == "hold-pano":
+            key = (r["uts"], norm(r["artist"]), norm(r["track"]))
+            if key in pano_seen:
+                statuses[uid] = "pano-retry"
+            pano_seen.add(key)
     claims=Counter()
     all_hits={}
     latest=db.execute("SELECT max(uts) FROM scrobble WHERE source='lastfm'").fetchone()[0]
@@ -84,6 +100,8 @@ def classify(db, records):
     for uid,r in records.items():
         hits=all_hits.get(uid,[])
         status=statuses[uid]
+        if status in ("hold-pano", "pano-retry"):
+            hits = nearby_conflicts(db, r)
         if status=='candidate':
             if not hits:
                 hits = nearby_conflicts(db, r)
@@ -143,6 +161,20 @@ def insert_play(db, r):
         raise ValueError('New fully resolved play required')
     return rows[0][0]
 
+def observe_statuses(st, results):
+    """Record initial sightings and changes only, in the staging transaction."""
+    st.execute("""CREATE TABLE IF NOT EXISTS ms_observation(
+        id INTEGER PRIMARY KEY, uid TEXT NOT NULL, observed INTEGER NOT NULL,
+        status TEXT NOT NULL)""")
+    st.execute("""CREATE INDEX IF NOT EXISTS ms_observation_uid
+                  ON ms_observation(uid, id)""")
+    now = int(datetime.now(timezone.utc).timestamp())
+    st.executemany("""INSERT INTO ms_observation(uid, observed, status)
+        SELECT :uid, :now, :status WHERE :status IS NOT (
+          SELECT status FROM ms_observation WHERE uid=:uid ORDER BY id DESC LIMIT 1
+        )""", ({"uid": uid, "status": state, "now": now} for uid, state, _ in results))
+
+
 def stage_results(path, records, results):
     stage = path.with_name("ms_stage.sqlite")
     if stage.is_symlink() or (stage.exists() and stage.samefile(path)):
@@ -150,6 +182,8 @@ def stage_results(path, records, results):
     with sqlite3.connect(stage) as st:
         st.execute('BEGIN IMMEDIATE')
         st.execute('CREATE TABLE IF NOT EXISTS ms_stage(uid TEXT PRIMARY KEY,payload TEXT,status TEXT,hits TEXT)')
+        results = list(results)
+        observe_statuses(st, results)
         st.executemany('INSERT INTO ms_stage VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET payload=excluded.payload,status=excluded.status,hits=excluded.hits',
                        [(u,json.dumps(records[u]),s,h) for u,s,h in results])
     return stage

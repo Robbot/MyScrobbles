@@ -25,29 +25,50 @@
 {% endif %}
 <div class="row g-3 mb-3">
 {% for name, card in data.cards.items() %}
-  <div class="col-md-4">
+  <div class="col-md-6 col-xl-3">
     <div class="card card-body h-100">
       <div class="d-flex justify-content-between">
         <h2 class="h5">{{ name }}</h2><span class="text-secondary">{{ card.total }} staged</span>
       </div>
+      {% if name == 'Pano' %}
+      <div><strong class="fs-3">{{ card.held }}</strong> held for offline testing</div>
+      <div class="small">{{ card.retries }} possible retries · {{ card.invalid }} invalid · No imports</div>
+      <a href="{{ url_for('admin.multi_scrobbler', source='pano', _anchor='plays') }}">Inspect phone submissions</a>
+      {% else %}
       <div><strong class="fs-3">{{ card.rate }}</strong> · {{ card.matched }} of {{ card.compared }} likely matches</div>
       <div class="progress my-2" style="height:6px" aria-hidden="true">
         <div class="progress-bar bg-success" style="width:{{ card.rate if card.compared else '0%' }}"></div>
       </div>
       <div class="small">{{ card.missing }} unmatched · {{ card.review }} for review · {{ card.pending }} pending · {{ card.backlog }} backlog</div>
+      {% endif %}
     </div>
   </div>
 {% endfor %}
 </div>
 <p class="small text-muted">Rates include likely matches, unmatched plays and records under review. Pending, held, invalid, imported and below-threshold plays are excluded.</p>
 
+{% set obs = data.observations %}
+{% if obs and obs.started %}
+<div class="card card-body mb-4">
+  <h2 class="h5">Later matches <small class="fs-6 text-secondary">since {{ obs.started|datetime_format }} UTC</small></h2>
+  <div class="row g-2">
+    <div class="col-md-3">Pending or unmatched → likely match <strong>{{ obs.later }}</strong></div>
+    <div class="col-md-3">Previously unmatched <strong>{{ obs.missing }}</strong></div>
+    <div class="col-md-3">Longest observed wait <strong>{{ (obs.longest // 60) ~ ' min' if obs.longest is not none else '—' }}</strong></div>
+    <div class="col-md-3">Oldest pending start
+      {% if obs.oldest %}<a href="{{ url_for('admin.multi_scrobbler', status='pending', _anchor='plays') }}">{{ obs.oldest|datetime_format }}</a>{% else %}—{% endif %}
+    </div>
+  </div>
+  <small class="text-secondary mt-2">Each recording counts once. Waits measure time between staging checks. Last.fm may have received the play earlier.</small>
+</div>
+{% endif %}
 <div class="card card-body mb-4" id="plays">
   <h2 class="h5">Staged recordings <span class="text-secondary">({{ data.total }})</span></h2>
   <form class="row g-2 mb-3" method="get" action="#plays">
     <div class="col-sm-3">
       <select class="form-select" name="source" aria-label="Source">
         <option value="">All sources</option>
-        {% for s in ['spotify','plex'] %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+        {% for s in ['spotify','plex','pano'] %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-sm-4">
@@ -84,6 +105,17 @@
                   {% if row.expected is not none %}({{ '%+.1f'|format(delta-row.expected) }} s from expected){% endif %}
                 </div>
                 {% endfor %}
+                {% if p.source == 'pano' %}
+                <div>Received by Multi-Scrobbler {{ p.received or 'unknown' }}</div>
+                <div>Phone submission only. Listening time is unverified. Nearby history is shown for comparison.</div>
+                {% if row.state == 'pano-retry' %}<div>Another Pano submission has the same artist, track and playback second.</div>{% endif %}
+                {% endif %}
+                {% if row.history %}
+                <div class="mt-2 fw-semibold">Observed classifications (UTC)</div>
+                {% for stamp, classification in row.history %}
+                <div>{{ stamp|datetime_format }} · {{ classification }}</div>
+                {% endfor %}
+                {% endif %}
                 {% if row.state == 'hold-backlog' %}Playback time has not been validated.{% endif %}
                 {% if row.state == 'review-nearby' %}A nearby play may be a duplicate. Check the title and time.{% endif %}
               </div>

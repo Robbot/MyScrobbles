@@ -1,4 +1,4 @@
-"""Fetch the Docker preview and stage only complete exports. Never approve plays."""
+"""Fetch the Docker preview and stage only complete exports. Writing history requires an explicit cutover timestamp."""
 import argparse
 from collections import Counter
 import fcntl
@@ -22,7 +22,7 @@ def validate(path, summary):
     reported = {}
     for line in summary.splitlines():
         source, status, count = line.split()
-        if (source not in ("spotify", "plex") or status == "invalid"
+        if (source not in ("spotify", "plex", "pano") or status == "invalid"
                 or (source, status) in reported):
             raise ValueError("Unexpected exporter diagnostics or skipped rows")
         reported[source, status] = int(count)
@@ -31,11 +31,12 @@ def validate(path, summary):
     return records
 
 
-def pull(db, directory):
+def pull(db, directory, *, since=None, delay=300, limit=50):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / "pull.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=directory) as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = Path(tmp) / "latest.jsonl"
+        observed = int(time.time())
         with path.open("xb") as out:
             result = subprocess.run(REMOTE, stdout=out, stderr=subprocess.PIPE,
                                     text=True, timeout=90, check=True)
@@ -43,6 +44,14 @@ def pull(db, directory):
         counts = stage_records(db, records)
         path.replace(directory / "latest.jsonl")
         record_success(db.resolve().with_name("ms_stage.sqlite"), counts)
+        if since is not None:
+            from contextlib import closing
+            from ms_batch import import_batch
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=rw", uri=True,
+                                         timeout=30)) as conn:
+                report = import_batch(conn, records, since=since, observed=observed,
+                                      delay=delay, limit=limit)
+            print("Batch", sorted(report.items()))
         print("Staged", len(records), "records", sorted(counts.items()))
 
 
@@ -74,5 +83,9 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("files/lastfmstats.sqlite"))
+    parser.add_argument("--import-since", type=int, help="Enable writes from this Unix second")
+    parser.add_argument("--delay", type=int, default=300)
+    parser.add_argument("--limit", type=int, default=50)
     args = parser.parse_args()
-    pull(args.db, args.db.resolve().parent / "ms_exports")
+    pull(args.db, args.db.resolve().parent / "ms_exports",
+         since=args.import_since, delay=args.delay, limit=args.limit)

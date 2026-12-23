@@ -6,6 +6,35 @@ The goal is to make Multi-Scrobbler the primary source of Spotify and Plex liste
 
 **Production remains unchanged.** The trial used a disposable SQLite copy. Last.fm synchronisation is still enabled. The five-minute timer writes only to staging and the private export directory. Neither missing play has been imported into production.
 
+## 22 December 2026 batch rehearsal
+
+Repeat the cutover simulation with the latest validated export. This opens the live
+database read-only, withholds Last.fm rows from midnight UTC on the in-memory
+copy, imports twice and verifies the retained history.
+
+```bash
+.venv/bin/python ms_trial.py files/ms_exports/latest.jsonl --simulate-since 1797897600
+```
+
+The 23:20 snapshot had 41 Last.fm plays in that window. The simulation inserted
+33 Spotify plays with one pending and zero additional inserts on replay. Four
+Annuszka plays had only backlog evidence. A backlog entry close to T'Pau's
+China in Your Hand named a different song. Keep backlog and Pano on hold.
+No Plex candidates fell in this window.
+
+The timer still stages only. The optional writer in ms_stage_pull.py requires
+`--import-since UNIX_SECONDS` with a fixed inclusive start. It uses only the
+current validated export, waits until the listening threshold plus `--delay`
+(default 300 seconds) has elapsed at pull start, and inserts up to `--limit`
+(default 50) per transaction. Receipts commit with the plays. A successful
+export does not guarantee every upstream listen was captured. Review the
+batch output separately from the dashboard, which compares against Last.fm
+before the batch runs. Deferred plays must remain in subsequent exports.
+
+Do not run both writers concurrently. Late Last.fm reconciliation is still
+outstanding. Before a live switch, account for both recurring sync jobs, the
+daily gap check and the manual admin sync action.
+
 ## Current architecture
 
 | Component | Location and role |
@@ -132,3 +161,60 @@ To pause future pulls, run `systemctl --user disable --now myscrobbles-stage.tim
 ## Repository handoff
 
 Keep database files, listening-history exports, backups, credentials and SSH keys out of Git.
+
+## Phase 1 findings, 23 December 2026
+
+All times UTC. The audit used source play records, Spotify inputs, container logs,
+local history and a disposable history copy. Repeat the local comparison with
+`.venv/bin/python ms_phase1.py --started 1797609467`. The time is the creation
+of the current container. Use the actual new start time for future comparisons.
+The local comparison cannot reconstruct listen ranges or source log decisions.
+
+### Five gaps on 22 December
+
+| Local start | Track | Source evidence |
+| --- | --- | --- |
+| 15:41:45 | China in Your Hand | 111.46 s tracked, below half. A later player session began halfway through and qualified. |
+| 17:22:27 | Kansas | 71.14 s tracked, below half. A later 20.28 s session also failed. |
+| 21:00:29 | Dream Attack | Player rejected as identical. Backlog at 21:05:47, 318 s later, duration 318.626 s. |
+| 22:37:54 | The Perfect Kiss | Same rejection. Backlog at 22:42:43, 289 s later, duration 289.373 s. |
+| 23:00:52 | Dream Attack | Same rejection. Backlog at 23:06:11, 319 s later, duration 318.626 s. |
+
+The New Order player logs show new starts and transitions to the next song.
+The source reported identical timestamps even though these starts were distinct.
+Investigate the upstream comparison before switching. Spotify supplied the backlog
+timestamps directly in played_at. Offsets for T'Pau and Kansas were 126 and 861 s.
+Subtracting track duration universally would produce wrong starts. Keep automatic
+backlog ingestion off. Logged time measures observed playback only.
+
+### Six unmatched Spotify candidates
+
+Each listen range started above zero and ended at track duration. All had an
+earlier same-artist/title listen. These are possible resumptions, not proven
+duplicates. Do not backfill them automatically or suppress every repeat.
+
+| Track | Start position (s) | Tracked (s) | Earlier listen (s before) |
+| --- | ---: | ---: | ---: |
+| All My Love | 29.82 | 323.90 | 3069 |
+| Ticket to Ride | 21.31 | 168.38 | 10970 |
+| I Surrender | 108.56 | 133.33 | 1809 |
+| No Destruction | 17.51 | 140.76 | 9084 |
+| Rammstein | 115.41 | 152.34 | 1411 |
+| China in Your Hand | 153.13 | 153.65 | 2351 |
+
+### Validation
+
+- All 14 Pano submissions had unique artist/title/start combinations and one
+  exact-second local match each. Receipt lag was at least the threshold in every
+  case. Two shared a receipt time. Lag cannot prove listening time. A delayed
+  offline submission and retry are covered by synthetic tests only.
+- The 18 December 15:57:47 container replacement preserved 123 of 123 previously
+  observed UIDs. All 96 earlier sample records retained source, artist, title and
+  played_ms under the same UID. This establishes persistence across replacement,
+  without a new production restart. Long outages remain untested.
+- On a copy with 22 December withheld, 41 eligible player records from the late
+  evening snapshot imported using a simulated midnight boundary. Replay added
+  zero. All the Way at 23:11:11 and 23:15:37 retained separate rows with track ID
+  1789 despite ambiguous staging matches. This verifies downstream repeats only.
+- Keep Last.fm ingestion active pending the upstream duplicate fix, a decision
+  on Pano trust and testing recovery of delayed source data.

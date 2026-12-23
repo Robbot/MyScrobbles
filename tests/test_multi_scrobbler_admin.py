@@ -12,6 +12,7 @@ URL = "/admin/multi-scrobbler"
 @pytest.fixture
 def stage(app, tmp_path, monkeypatch):
     history = tmp_path / "history.sqlite"
+    history.touch()
     app.config["DATABASE_PATH"] = str(history)
     monkeypatch.setattr("app.admin.routes.get_unread_count", lambda: 0)
     monkeypatch.setattr("app.admin.multi_scrobbler.timer_state", lambda: "active")
@@ -61,3 +62,33 @@ def test_pagination_and_filters(client, stage):
     page = client.get(URL + "?page=2&status=hold-backlog").data
     assert b"Song0" in page and b"Song1" not in page and b"Page 2 of 2" in page
     assert b"No recordings" in client.get(URL + "?source=plex").data
+
+
+def test_status_history_counts_only_first_later_match(stage, client):
+    from app.admin.multi_scrobbler import report
+
+    records = {u: dict(source="spotify", artist="Artist", track=u, uts=1700000000,
+                       played_ms=1700000000000) for u in ("a", "b", "c")}
+
+    def observe(*states):
+        stage_results(stage.with_name("history.sqlite"), records,
+                      [(uid, status, "[]") for uid, status in zip(records, states)])
+
+    observe("pending", "unmatched", "likely-match")
+    observe("pending", "unmatched", "likely-match")
+    assert report(stage, "", "", 1)["observations"]["oldest"] == 1700000000
+    observe("likely-match", "likely-match", "pending")
+    observe("unmatched", "likely-match", "likely-match")
+    observe("likely-match", "likely-match", "likely-match")
+    result = report(stage, "", "", 1)
+    assert result["observations"]["later"] == 2
+    assert result["observations"]["missing"] == 1
+    assert result["observations"]["oldest"] is None
+    assert len(result["rows"][0]["history"]) == 4
+    assert b"Observed classifications" in client.get(URL).data
+
+
+def test_pre_observation_stage_remains_readable(stage, client):
+    with sqlite3.connect(stage) as db:
+        db.execute("CREATE TABLE ms_stage(uid TEXT,payload TEXT,status TEXT,hits TEXT)")
+    assert b"Staged recordings" in client.get(URL).data
