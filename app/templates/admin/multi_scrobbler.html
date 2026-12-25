@@ -30,7 +30,10 @@
       <div class="d-flex justify-content-between">
         <h2 class="h5">{{ name }}</h2><span class="text-secondary">{{ card.total }} staged</span>
       </div>
-      {% if name == 'Pano' %}
+      {% if name == 'Jellyfin' %}
+      <div><strong class="fs-3">{{ card.imported }}</strong> imported · {{ card.held }} held</div>
+      <a href="{{ url_for('admin.multi_scrobbler', source='jellyfin', _anchor='plays') }}">Inspect Jellyfin plays</a>
+      {% elif name == 'Pano' %}
       <div><strong class="fs-3">{{ card.held }}</strong> held for offline testing</div>
       <div class="small">{{ card.retries }} possible retries · {{ card.invalid }} invalid · No imports</div>
       <a href="{{ url_for('admin.multi_scrobbler', source='pano', _anchor='plays') }}">Inspect phone submissions</a>
@@ -68,7 +71,7 @@
     <div class="col-sm-3">
       <select class="form-select" name="source" aria-label="Source">
         <option value="">All sources</option>
-        {% for s in ['spotify','plex','pano'] %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+        {% for s in ['spotify','plex','pano','jellyfin'] %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-sm-4">

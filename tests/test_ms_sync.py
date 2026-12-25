@@ -202,3 +202,30 @@ def test_interrupted_batch(db, monkeypatch):
     assert db.execute("SELECT count(*) FROM scrobble").fetchone()[0] == 1
     monkeypatch.setattr(ms_batch, "insert_play", original)
     assert ms_batch.import_batch(db, records, since=t, observed=t+900)["inserted"] == 2
+
+
+def test_jellyfin_hybrid_sync(db):
+    from app.db.entities import Resolver
+    from app.services.ingest import RawScrobble, ingest_scrobble
+    from app.services.sync_lastfm import get_last_uts
+    from ms_batch import import_batch
+
+    t = play()["uts"]
+    records = {"j": play(uid="j", source="jellyfin"), "a": play(),
+               "p": play(uid="p", source="plex"), "phone": play(uid="phone", source="pano")}
+    db.execute("UPDATE scrobble SET source='lastfm',uts=?", (t-1000,))
+    db.commit()
+
+    def run():
+        return import_batch(db, records, since=t, observed=t+800, jellyfin_only=True)
+
+    assert run() == {"inserted": 1}
+    assert get_last_uts(db) == t-1000
+    for offset in (0, -10, 30, 200):
+        raw = RawScrobble(artist_name="The Beatles", track_name="Ticket to Ride",
+                          album_name="Help!", uts=t+offset, source="lastfm")
+        result = ingest_scrobble(db, Resolver(db), raw, commit=True,
+                                 run_album_autocorrect=False, run_track_validation=False)
+        assert result.inserted == (offset == 200)
+    assert run() == {"replayed": 1}
+    assert db.execute("SELECT count(*) FROM scrobble WHERE source='jellyfin'").fetchone()[0] == 1

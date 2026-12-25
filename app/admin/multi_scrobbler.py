@@ -26,8 +26,8 @@ def timer_state():
 def summary(counts):
     compared = sum(counts[s] for s in COMPARED)
     matched = counts["likely-match"]
-    return dict(total=sum(counts.values()), compared=compared, matched=matched,
-                held=counts["hold-pano"], retries=counts["pano-retry"], invalid=counts["invalid"],
+    return dict(total=sum(counts.values()), imported=counts["imported"], compared=compared, matched=matched,
+                held=counts["hold-pano"] + counts["hold-jellyfin"], retries=counts["pano-retry"], invalid=counts["invalid"],
                 rate=f"{matched / compared:.1%}" if compared else "—",
                 review=sum(counts[s] for s in REVIEW), missing=counts["unmatched"],
                 pending=counts["pending"], backlog=counts["hold-backlog"])
@@ -64,7 +64,7 @@ def report(path, source, status, page):
         db.execute("BEGIN")
         groups = db.execute("""SELECT json_extract(payload,'$.source'), status, count(*)
                                FROM ms_stage GROUP BY 1,2""").fetchall()
-        counts = {name: Counter() for name in ("Spotify", "Plex", "Pano", "All")}
+        counts = {name: Counter() for name in ("Spotify", "Plex", "Pano", "Jellyfin", "All")}
         for name, state, n in groups:
             counts[name.capitalize()][state] += n
             counts["All"][state] += n
@@ -98,7 +98,7 @@ def report(path, source, status, page):
                 [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE]):
             play = json.loads(payload)
             expected = None
-            if play["source"] != "pano" and play.get("uts") and play.get("duration"):
+            if play["source"] not in ("pano", "jellyfin") and play.get("uts") and play.get("duration"):
                 expected = min(play["duration"] / 2, 240) if play["source"] == "plex" else 0
             history = db.execute(
                 "SELECT observed,status FROM ms_observation WHERE uid=? ORDER BY id",

@@ -45,7 +45,7 @@ def eligibility(r):
         return "hold-backlog"
     if r["status"] != "candidate":
         return r["status"] if r["status"] in ("hold-backlog", "below-threshold") else "invalid"
-    if (r["method"] != "player" or r["source"] not in ("plex", "spotify")
+    if (r["method"] != "player" or r["source"] not in ("plex", "spotify", "jellyfin")
             or any(not isinstance(r.get(k), str) or not r[k].strip()
                    for k in ("artist", "album", "track"))
             or type(r.get("played_ms")) is not int or type(r.get("uts")) is not int
@@ -55,7 +55,7 @@ def eligibility(r):
         return "invalid"
     if r["duration"] <= 30 or r["listened"] < min(240, r["duration"] / 2):
         return "below-threshold"
-    return "candidate"
+    return "hold-jellyfin" if r["source"] == "jellyfin" else "candidate"
 
 
 def nearby_conflicts(db, r):
@@ -100,7 +100,7 @@ def classify(db, records):
     for uid,r in records.items():
         hits=all_hits.get(uid,[])
         status=statuses[uid]
-        if status in ("hold-pano", "pano-retry"):
+        if status in ("hold-pano", "pano-retry", "hold-jellyfin"):
             hits = nearby_conflicts(db, r)
         if status=='candidate':
             if not hits:

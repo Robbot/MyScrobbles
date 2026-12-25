@@ -303,6 +303,24 @@ def ingest_scrobble(
         ):
             track_name = canonical_title
 
+    # Mobile scrobblers may report a Jellyfin listen later with a slightly
+    # shifted start. Preserve its original source, timestamp and import receipt.
+    if raw.source == "lastfm":
+        direct = conn.execute(
+            """SELECT artist_id,album_id,track_id,album_artist,artist,album,track
+               FROM scrobble WHERE uts BETWEEN ? AND ? AND source='jellyfin'
+               AND artist_id=? AND track_id=? ORDER BY abs(uts-?) LIMIT 1""",
+            (uts - 30, uts + 30, artist_id, track_id, uts),
+        ).fetchone()
+        if direct:
+            if commit:
+                conn.commit()
+            return IngestResult(
+                inserted=False, reconciled=False, artist_id=direct[0], album_id=direct[1],
+                track_id=direct[2], album_artist=direct[3], artist_name=direct[4],
+                album_name=direct[5], track_name=direct[6],
+            )
+
     # --- UPSERT: album is correctable metadata, not listen identity ----------
     existing = conn.execute(
         """SELECT artist_mbid, album, album_mbid, track_mbid, album_artist,

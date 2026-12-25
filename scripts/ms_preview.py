@@ -49,7 +49,7 @@ def main():
     for i,row in enumerate(db.execute("""SELECT p.uid,
         CASE WHEN c.type='endpointlz' THEN 'pano' ELSE c.type END,p.playedAt,p.play
         FROM plays p JOIN components c ON c.id=p.componentId
-        WHERE c.mode='source' AND p.state='discovered' AND (c.type IN ('spotify','plex')
+        WHERE c.mode='source' AND p.state='discovered' AND (c.type IN ('spotify','plex','jellyfin')
         OR (c.type='endpointlz' AND c.uid='pano'))
         ORDER BY p.playedAt DESC,p.id DESC""")):
         try:

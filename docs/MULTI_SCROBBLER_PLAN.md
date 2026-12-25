@@ -1,6 +1,27 @@
 # Multi-Scrobbler integration plan
 
-**18 December 2026 · Automated staging active · Parallel observation underway**
+**25 December 2026 · Jellyfin imports active · Other Multi-Scrobbler sources staged only**
+
+See the [25 December deployment report](JELLYFIN_CUTOVER_2026-12-25.md) for forwarding, verification and outstanding work.
+
+The five-minute user timer uses the optional systemd/jellyfin-import.conf drop-in
+under ~/.config/systemd/user/myscrobbles-stage.service.d/. The fixed boundary
+1798209600 is 14:40 UTC. Eligible Jellyfin player records wait until half the
+duration (maximum 240 seconds) plus five minutes after the start. Imports and
+UID receipts commit together. The dashboard refreshes after inserts. Review
+held plays in the staging view and batch counts in the service journal.
+
+Last.fm remains active for other sources. Its cursor uses only Last.fm rows.
+A later Last.fm submission matching the Jellyfin artist and track IDs within
+30 seconds preserves the direct play. Larger shifts and different track IDs
+may need manual reconciliation. Pano remains observation only.
+
+To pause direct ingestion, move only the jellyfin-import.conf drop-in outside
+the service directory and run systemctl --user daemon-reload. Verify that
+ExecStart has no import flags. Keep the staging timer and receipts intact.
+Do not restore an old snapshot over intervening plays.
+
+## Historical rehearsal notes (before Jellyfin cutover)
 
 The goal is to make Multi-Scrobbler the primary source of Spotify and Plex listening history while preserving historical scrobbles, canonical entities, aliases and metadata corrections. Last.fm can eventually become an optional destination and metadata provider.
 
@@ -31,7 +52,7 @@ export does not guarantee every upstream listen was captured. Review the
 batch output separately from the dashboard, which compares against Last.fm
 before the batch runs. Deferred plays must remain in subsequent exports.
 
-Do not run both writers concurrently. Late Last.fm reconciliation is still
+Do not run the general --import-since writer alongside Last.fm. Late Last.fm reconciliation is still
 outstanding. Before a live switch, account for both recurring sync jobs, the
 daily gap check and the manual admin sync action.
 

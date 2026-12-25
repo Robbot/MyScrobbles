@@ -5,7 +5,7 @@ import sqlite3
 from ms_sync import eligibility, insert_play
 
 
-def import_batch(db, records, *, since, observed, delay=300, limit=50):
+def import_batch(db, records, *, since, observed, delay=300, limit=50, jellyfin_only=False):
     """Own the transaction. Only consider plays starting at or after cutover."""
     if db.in_transaction or since <= 0 or delay < 0 or limit < 1:
         raise ValueError("Invalid batch parameters or active transaction")
@@ -14,7 +14,12 @@ def import_batch(db, records, *, since, observed, delay=300, limit=50):
     for uid, play in records.items():
         if not uid or uid != play["uid"]:
             raise ValueError("UID mismatch")
+        if jellyfin_only and play["source"] != "jellyfin":
+            continue
         status = eligibility(play)
+        if jellyfin_only and status == "hold-jellyfin":
+            # eligibility has already checked source, player, timestamp and duration.
+            status = "candidate"
         if status != "candidate":
             counts[status] += 1
         elif play["uts"] < since:
@@ -44,9 +49,9 @@ def import_batch(db, records, *, since, observed, delay=300, limit=50):
                 continue
             # Legacy plays can carry different tags and Plex completion offsets.
             if db.execute("""SELECT 1 FROM scrobble s WHERE uts BETWEEN ? AND ?
-                    AND (abs(uts-?) <= 5 OR NOT EXISTS
-                         (SELECT 1 FROM ms_receipt WHERE scrobble_id=s.id)) LIMIT 1""",
-                          (t-300, t+300, t)).fetchone():
+                    AND (abs(uts-?) <= 5 OR track_id IS NULL OR (? = 0 AND NOT EXISTS
+                         (SELECT 1 FROM ms_receipt WHERE scrobble_id=s.id))) LIMIT 1""",
+                          (t-300, t+300, t, jellyfin_only)).fetchone():
                 counts["review-nearby"] += 1
                 continue
             db.execute("SAVEPOINT candidate")

@@ -22,7 +22,7 @@ def validate(path, summary):
     reported = {}
     for line in summary.splitlines():
         source, status, count = line.split()
-        if (source not in ("spotify", "plex", "pano") or status == "invalid"
+        if (source not in ("spotify", "plex", "pano", "jellyfin") or status == "invalid"
                 or (source, status) in reported):
             raise ValueError("Unexpected exporter diagnostics or skipped rows")
         reported[source, status] = int(count)
@@ -31,7 +31,9 @@ def validate(path, summary):
     return records
 
 
-def pull(db, directory, *, since=None, delay=300, limit=50):
+def pull(db, directory, *, since=None, jellyfin_since=None, delay=300, limit=50):
+    if since is not None and jellyfin_since is not None:
+        raise ValueError("Choose only one import mode")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / "pull.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=directory) as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -43,15 +45,20 @@ def pull(db, directory, *, since=None, delay=300, limit=50):
         records = validate(path, result.stderr)
         counts = stage_records(db, records)
         path.replace(directory / "latest.jsonl")
-        record_success(db.resolve().with_name("ms_stage.sqlite"), counts)
-        if since is not None:
+        if since is not None or jellyfin_since is not None:
             from contextlib import closing
             from ms_batch import import_batch
             with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=rw", uri=True,
                                          timeout=30)) as conn:
-                report = import_batch(conn, records, since=since, observed=observed,
+                report = import_batch(conn, records, observed=observed,
+                                      jellyfin_only=jellyfin_since is not None,
+                                      since=since if jellyfin_since is None else jellyfin_since,
                                       delay=delay, limit=limit)
             print("Batch", sorted(report.items()))
+            if report["inserted"]:
+                # Refresh classifications against the newly committed receipts.
+                counts = stage_records(db, records)
+        record_success(db.resolve().with_name("ms_stage.sqlite"), counts)
         print("Staged", len(records), "records", sorted(counts.items()))
 
 
@@ -83,9 +90,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("files/lastfmstats.sqlite"))
-    parser.add_argument("--import-since", type=int, help="Enable writes from this Unix second")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--jellyfin-since", type=int, help="Import only Jellyfin plays from this UTC Unix second")
+    mode.add_argument("--import-since", type=int, help="Enable writes from this Unix second")
     parser.add_argument("--delay", type=int, default=300)
     parser.add_argument("--limit", type=int, default=50)
     args = parser.parse_args()
     pull(args.db, args.db.resolve().parent / "ms_exports",
-         since=args.import_since, delay=args.delay, limit=args.limit)
+         since=args.import_since, jellyfin_since=args.jellyfin_since, delay=args.delay, limit=args.limit)
