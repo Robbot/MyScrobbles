@@ -193,6 +193,29 @@ Once the foundation is stable, add:
 - saved filters
 - sync status and failure notifications
 
+### 10. Music Library Manager with Mutagen
+
+**Deferred until after the Last.fm ingestion migration.** Use Mutagen to
+read and edit MP3 and FLAC tags through the MyScrobbles admin panel.
+
+1. **Read-only inventory.** Confirm where Jellyfin's music files are stored
+   and which paths MyScrobbles can read. Index files and report missing tags,
+   possible duplicates and discrepancies without changing files.
+2. **Album review.** Compare file tags with canonical artists, albums, tracks,
+   existing mappings and the selected MusicBrainz release. Show differences
+   by field in a mobile-friendly view linked from mismatch notifications.
+   Flag ambiguous editions, live recordings and remixes for manual review.
+3. **Approved edits.** Preview selected changes and require explicit approval.
+   Back up original metadata and record each edit for rollback. Test restoration
+   on MP3 and FLAC copies, checking audio integrity, ID3 version, artwork,
+   lyrics, ReplayGain and unrelated tags before enabling writes to originals.
+4. **Bulk edits and Jellyfin refresh.** Extend the same safeguards to batches
+   and offer a targeted library refresh after successful edits. Leave file
+   names and directory structure unchanged.
+
+Evaluate Beets later only if album identification needs improvement. Keep
+Mutagen as the sole writer of file tags.
+
 ## Recommended Order
 
 1. Secure admin mutations.
